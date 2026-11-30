@@ -21,15 +21,58 @@ describe("install", { timeout: 60_000 }, () => {
 });
 
 describe("tunnel", { timeout: 60_000 }, () => {
-    it("should create a tunnel", async () => {
-        const tunnel = new Tunnel(["tunnel", "--url", "localhost:8080", "--no-autoupdate"]);
-        const url = new Promise((resolve) => tunnel.once("url", resolve));
-        expect(await url).toMatch(/https?:\/\/[^\s]+/);
-        const conn = new Promise((resolve) => tunnel.once("connected", resolve));
-        await conn; // quick tunnel only has one connection
-        expect(tunnel.process).toBeInstanceOf(ChildProcess);
-        tunnel.stop();
-    });
+    it(
+        "should create a tunnel",
+        {
+            retry: {
+                count: 2,
+                delay: 10_000 + Math.floor(Math.random() * 5_000),
+                condition: /^Quick Tunnel provisioning (failed|timed out)/,
+            },
+        },
+        async () => {
+            const tunnel = new Tunnel(["tunnel", "--url", "localhost:8080", "--no-autoupdate"]);
+            let advertisedUrl: string | undefined;
+            let stderr = "";
+            let timer: ReturnType<typeof setTimeout> | undefined;
+
+            tunnel.on("stderr", (data) => {
+                stderr = (stderr + data).slice(-4_000);
+            });
+            const url = new Promise<string>((resolve) => {
+                tunnel.once("url", (value) => {
+                    advertisedUrl = value;
+                    resolve(value);
+                });
+            });
+            const connected = new Promise<void>((resolve) => {
+                tunnel.once("connected", () => resolve());
+            });
+            const failed = new Promise<never>((_, reject) => {
+                tunnel.once("error", reject);
+                tunnel.process.once("close", (code, signal) => {
+                    const upstreamFailure = !advertisedUrl && /\b429\b|invalid uuid/i.test(stderr);
+                    const summary = upstreamFailure
+                        ? "Quick Tunnel provisioning failed"
+                        : "cloudflared exited before the Quick Tunnel connected";
+                    reject(new Error(`${summary} (${signal ?? code})\n${stderr}`));
+                });
+                timer = setTimeout(() => {
+                    const phase = advertisedUrl ? "connection" : "provisioning";
+                    reject(new Error(`Quick Tunnel ${phase} timed out\n${stderr}`));
+                }, 45_000);
+            });
+
+            try {
+                const [result] = await Promise.race([Promise.all([url, connected]), failed]);
+                expect(result).toMatch(/https?:\/\/[^\s]+/);
+                expect(tunnel.process).toBeInstanceOf(ChildProcess);
+            } finally {
+                clearTimeout(timer);
+                tunnel.stop();
+            }
+        },
+    );
 });
 
 describe("service", { timeout: 60_000 }, () => {
