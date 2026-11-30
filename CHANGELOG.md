@@ -1,5 +1,11 @@
 # cloudflared
 
+## 0.8.0
+
+### Minor Changes
+
+- [#43](https://github.com/JacobLinCool/node-cloudflared/pull/43) [`f09ce79`](https://github.com/JacobLinCool/node-cloudflared/commit/f09ce797c5233a088a2e439ccbb3f9fb3d707119) Thanks [@koterpillar](https://github.com/koterpillar)! - Extend `install` with minimum-version enforcement and opt-in periodic updates. Set `CLOUDFLARED_UPDATE_INTERVAL` to check for updates to the package-managed binary when the CLI starts. The CLI continues to run existing binaries directly by default and honors `CLOUDFLARED_BIN` overrides. Failed optional updates keep the working binary.
+
 ## 0.7.3
 
 ### Patch Changes
