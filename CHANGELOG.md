@@ -1,5 +1,13 @@
 # cloudflared
 
+## 0.9.0
+
+### Minor Changes
+
+- [#44](https://github.com/JacobLinCool/node-cloudflared/pull/44) [`6d4836a`](https://github.com/JacobLinCool/node-cloudflared/commit/6d4836a4f7a4589ba1a7f0ee78cf2db3ad0152c5) Thanks [@koterpillar](https://github.com/koterpillar)! - Breaking change for consumers relying on `postinstall`. Installing the npm package no longer builds JavaScript or downloads the native executable. The CLI still downloads a missing executable on first use.
+
+  Before creating a tunnel or installing a service from the library, call `await install(bin, {})` or provide an executable with `CLOUDFLARED_BIN` or `use(path)`. Provision the executable during setup for offline or read-only runtimes. Run `pnpm build` in a source checkout before using the package.
+
 ## 0.8.0
 
 ### Minor Changes
