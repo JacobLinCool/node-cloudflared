@@ -46,6 +46,10 @@ jobs:
             - name: Build
               run: pnpm build
 
+            - name: Test installed package
+              if: matrix.version == 'latest'
+              run: npm run test:package
+
             - name: Test (w/ service)
               run: sudo --preserve-env=CI,VERBOSE,CLOUDFLARED_VERSION,TUNNEL_TOKEN,PNPM_HOME ${{ steps.pnpm.outputs.bin_dest }}/pnpm test
               if: matrix.os != 'windows-latest'
