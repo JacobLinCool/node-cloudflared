@@ -2,8 +2,7 @@
 
 A Node.js package that allows you to easily create HTTPS tunnels using Cloudflare's `cloudflared` command-line tool. It provides a typed API for creating tunnels and managing the `cloudflared` binary installation.
 
-> This tool automatically installs the [latest version of `cloudflared`](https://github.com/cloudflare/cloudflared/releases/latest) on first use.
-> Set `CLOUDFLARED_VERSION` to install an exact version.
+> This package installs the [latest version of `cloudflared`](https://github.com/cloudflare/cloudflared/releases/latest) when package installation scripts are enabled. The CLI installs the binary on first use if it is missing. Set `CLOUDFLARED_VERSION` to install an exact version.
 
 ## Installation
 
@@ -29,8 +28,11 @@ yarn global add cloudflared
 
 > If `CLOUDFLARED_VERSION` env var is set, it will install the specified version of `cloudflared`, otherwise it will install the latest version.
 
-Set `CLOUDFLARED_UPDATE_INTERVAL` to a positive interval in milliseconds to enable
-periodic CLI updates. For example, `2592000000` updates at most once every 30 days.
+The CLI reuses an existing executable by default. To check for updates when the
+CLI starts, set `CLOUDFLARED_UPDATE_INTERVAL` to a positive interval in
+milliseconds. For example, `2592000000` checks at most once every 30 days.
+This setting applies to binaries in the package's default location. The CLI
+runs an existing `CLOUDFLARED_BIN` override directly.
 
 ## CLI Usage
 
@@ -99,7 +101,8 @@ spawn(bin, ["--version"], { stdio: "inherit" });
   the period in milliseconds.
 
 `CLOUDFLARED_VERSION` pins take precedence over periodic updates. A pin below
-`minimumVersion` is rejected.
+`minimumVersion` is rejected when calling `install` with options. Set
+`minimumVersion` through the library's `install` API.
 
 An exact version can be installed with `install(path, version)`.
 This form and `install(path)` reinstall the binary even if it is already present.

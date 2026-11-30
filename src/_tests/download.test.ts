@@ -50,6 +50,29 @@ describe("download", () => {
         expect(fs.existsSync(binary)).toBe(false);
     });
 
+    it("preserves an existing binary when a forced reinstall is interrupted", async () => {
+        fs.writeFileSync(binary, "existing binary");
+        const installed = install_linux(binary, "2026.10.2");
+        queueMicrotask(() => {
+            response.write("partial binary");
+            response.destroy(new Error("connection reset"));
+        });
+        await expect(installed).rejects.toThrow("connection reset");
+        expect(fs.readFileSync(binary, "utf8")).toBe("existing binary");
+        expect(fs.readdirSync(directory)).toEqual(["cloudflared"]);
+    });
+
+    it.skipIf(process.platform === "win32")("installs through a destination symlink", async () => {
+        const destination = path.join(directory, "managed-binary");
+        fs.symlinkSync("managed-binary", binary);
+        const installed = install_linux(binary, "2026.10.2");
+        response.end("downloaded binary");
+
+        await expect(installed).resolves.toBe(binary);
+        expect(fs.lstatSync(binary).isSymbolicLink()).toBe(true);
+        expect(fs.readFileSync(destination, "utf8")).toBe("downloaded binary");
+    });
+
     it("bounds stalled download requests", async () => {
         mocks.get.mockReturnValue(request);
         const installed = install_linux(binary, "2026.10.2");

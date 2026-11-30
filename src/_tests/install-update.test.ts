@@ -116,6 +116,42 @@ describe("conditional install", () => {
         expect(fs.readFileSync(binary, "utf8")).toBe(downloaded);
     });
 
+    it("does not replace a newer binary installed while validating an older candidate", async () => {
+        writeBinary("2026.9.0");
+        const olderVersion = downloaded;
+        let notifyCandidateReady!: () => void;
+        let releaseCandidate!: () => void;
+        const candidateReady = new Promise<void>((resolve) => {
+            notifyCandidateReady = resolve;
+        });
+        const candidateReleased = new Promise<void>((resolve) => {
+            releaseCandidate = resolve;
+        });
+        const readVersion = mocks.exec.getMockImplementation()!;
+        mocks.exec.mockImplementation(async (file: string) => {
+            const result = await readVersion(file);
+            if (
+                path.basename(path.dirname(file)).startsWith(".cloudflared-") &&
+                result.stdout.includes(olderVersion)
+            ) {
+                notifyCandidateReady();
+                await candidateReleased;
+            }
+            return result;
+        });
+
+        const older = ensure({ minimumVersion: "2026.10.1" });
+        await candidateReady;
+        try {
+            downloaded = "2026.11.0";
+            await ensure({ minimumVersion: downloaded });
+        } finally {
+            releaseCandidate();
+        }
+        await older;
+        expect(fs.readFileSync(binary, "utf8")).toBe(downloaded);
+    });
+
     it("respects an exact version pin and rejects a conflicting minimum", async () => {
         vi.stubEnv("CLOUDFLARED_VERSION", downloaded);
         writeBinary(downloaded, 60);
@@ -168,6 +204,30 @@ describe("conditional install", () => {
         fs.unlinkSync(binary);
         await expect(ensure()).rejects.toThrow("offline");
         expect(fs.existsSync(binary)).toBe(false);
+    });
+
+    it("reuses a working binary when the optional refresh cannot read check metadata", async () => {
+        writeBinary("2026.9.0", 31);
+        vi.spyOn(fs, "statSync").mockImplementationOnce(() => {
+            throw new Error("EACCES");
+        });
+
+        await expect(ensure({ checkInterval: 1 })).resolves.toBe(binary);
+        expect(mocks.download).not.toHaveBeenCalled();
+        expect(fs.readFileSync(binary, "utf8")).toBe("2026.9.0");
+    });
+
+    it("reuses a working binary when both an optional refresh and its cleanup fail", async () => {
+        writeBinary("2026.9.0", 31);
+        mocks.download.mockImplementation(() => {
+            throw new Error("offline");
+        });
+        vi.spyOn(fs, "rmSync").mockImplementationOnce(() => {
+            throw new Error("EACCES");
+        });
+
+        await expect(ensure({ checkInterval: 1 })).resolves.toBe(binary);
+        expect(fs.readFileSync(binary, "utf8")).toBe("2026.9.0");
     });
 });
 

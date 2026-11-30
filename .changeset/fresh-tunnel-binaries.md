@@ -2,4 +2,4 @@
 "cloudflared": minor
 ---
 
-Extend `install` with minimum-version enforcement and opt-in periodic updates. Enable periodic CLI updates with `CLOUDFLARED_UPDATE_INTERVAL`. Explicit version pins are preserved, and optional update failures keep the working binary.
+Extend `install` with minimum-version enforcement and opt-in periodic updates. Set `CLOUDFLARED_UPDATE_INTERVAL` to check for updates to the package-managed binary when the CLI starts. The CLI continues to run existing binaries directly by default and honors `CLOUDFLARED_BIN` overrides. Failed optional updates keep the working binary.
