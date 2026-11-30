@@ -11,8 +11,7 @@
 <div class="tsd-panel tsd-typography"><h1 id="cloudflared" class="tsd-anchor-link">cloudflared<a href="#cloudflared" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h1>
 <p>A Node.js package that allows you to easily create HTTPS tunnels using Cloudflare's <code>cloudflared</code> command-line tool. It provides a typed API for creating tunnels and managing the <code>cloudflared</code> binary installation.</p>
 <blockquote>
-<p>This tool will automatically install the <a href="https://github.com/cloudflare/cloudflared/releases/latest">latest version of <code>cloudflared</code></a> (or <code>CLOUDFLARED_VERSION</code> env var if exists) at the first time.
-Then, it just passes down the command to <code>cloudflared</code>.</p>
+<p>This package installs the <a href="https://github.com/cloudflare/cloudflared/releases/latest">latest version of <code>cloudflared</code></a> when package installation scripts are enabled. The CLI installs the binary on first use if it is missing. Set <code>CLOUDFLARED_VERSION</code> to install an exact version.</p>
 </blockquote>
 <h2 id="installation" class="tsd-anchor-link">Installation<a href="#installation" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
 <p>You can install this package using your favorite package manager:</p>
@@ -31,6 +30,11 @@ Then, it just passes down the command to <code>cloudflared</code>.</p>
 <blockquote>
 <p>If <code>CLOUDFLARED_VERSION</code> env var is set, it will install the specified version of <code>cloudflared</code>, otherwise it will install the latest version.</p>
 </blockquote>
+<p>The CLI reuses an existing executable by default. To check for updates when the
+CLI starts, set <code>CLOUDFLARED_UPDATE_INTERVAL</code> to a positive interval in
+milliseconds. For example, <code>2592000000</code> checks at most once every 30 days.
+This setting applies to binaries in the package's default location. The CLI
+runs an existing <code>CLOUDFLARED_BIN</code> override directly.</p>
 <h2 id="cli-usage" class="tsd-anchor-link">CLI Usage<a href="#cli-usage" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
 <p>You can use the <code>cloudflared</code> command-line tool to create HTTPS tunnels. You can find the usage of <code>cloudflared</code> <a href="https://developers.cloudflare.com/cloudflare-one/connections/connect-apps/install-and-setup/tunnel-useful-commands/">here</a>.</p>
 <p>In addition to the standard <code>cloudflared</code> commands, this package also provides an extra subcommand: <code>cloudflared bin</code>. You can use it to manage the <code>cloudflared</code> binary version.</p>
@@ -48,6 +52,29 @@ Then, it just passes down the command to <code>cloudflared</code>.</p>
 <li><code>bin</code>: The path of the binary.</li>
 <li><code>install</code>: A function that installs the binary to the given path.</li>
 </ul>
+<h3 id="automatic-updates" class="tsd-anchor-link">Automatic updates<a href="#automatic-updates" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<p>Library consumers can pass options to <code>install</code> before spawning the binary or
+creating a <code>Tunnel</code>. Synchronous <code>Tunnel</code> constructors do not check for updates.</p>
+<pre><code class="js"><span class="hl-5">import</span><span class="hl-1"> { </span><span class="hl-6">bin</span><span class="hl-1">, </span><span class="hl-6">install</span><span class="hl-1"> } </span><span class="hl-5">from</span><span class="hl-1"> </span><span class="hl-2">&quot;cloudflared&quot;</span><span class="hl-1">;</span><br/><span class="hl-5">import</span><span class="hl-1"> { </span><span class="hl-6">spawn</span><span class="hl-1"> } </span><span class="hl-5">from</span><span class="hl-1"> </span><span class="hl-2">&quot;node:child_process&quot;</span><span class="hl-1">;</span><br/><br/><span class="hl-5">await</span><span class="hl-1"> </span><span class="hl-0">install</span><span class="hl-1">(</span><span class="hl-6">bin</span><span class="hl-1">, {</span><br/><span class="hl-1">  </span><span class="hl-6">minimumVersion:</span><span class="hl-1"> </span><span class="hl-2">&quot;2026.10.2&quot;</span><span class="hl-1">,</span><br/><span class="hl-1">  </span><span class="hl-6">checkInterval:</span><span class="hl-1"> </span><span class="hl-4">30</span><span class="hl-1"> * </span><span class="hl-4">24</span><span class="hl-1"> * </span><span class="hl-4">60</span><span class="hl-1"> * </span><span class="hl-4">60</span><span class="hl-1"> * </span><span class="hl-4">1000</span><span class="hl-1">,</span><br/><span class="hl-1">});</span><br/><span class="hl-0">spawn</span><span class="hl-1">(</span><span class="hl-6">bin</span><span class="hl-1">, [</span><span class="hl-2">&quot;--version&quot;</span><span class="hl-1">], { </span><span class="hl-6">stdio:</span><span class="hl-1"> </span><span class="hl-2">&quot;inherit&quot;</span><span class="hl-1"> });</span>
+</code><button type="button">Copy</button></pre>
+
+<ul>
+<li><code>minimumVersion</code>: Upgrade an older binary immediately, even if a periodic check
+is not due. Missing or older binaries install the latest release, unless a
+version is pinned.</li>
+<li><code>checkInterval</code>: Enable periodic updates to the newest version by specifying
+the period in milliseconds.</li>
+</ul>
+<p><code>CLOUDFLARED_VERSION</code> pins take precedence over periodic updates. A pin below
+<code>minimumVersion</code> is rejected when calling <code>install</code> with options. Set
+<code>minimumVersion</code> through the library's <code>install</code> API.</p>
+<p>An exact version can be installed with <code>install(path, version)</code>.
+This form and <code>install(path)</code> reinstall the binary even if it is already present.
+Pass an options object to reuse a suitable installed binary.</p>
+<p>Installs targeting the same binary take turns replacing it and wait up to six
+seconds for the installation lock. A later installer can recover an abandoned
+lock when the operating system confirms the owner has exited. Recovery assumes
+the installers share a local filesystem, host, and process ID namespace.</p>
 <h3 id="tunnel" class="tsd-anchor-link">Tunnel<a href="#tunnel" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <p>Checkout <a href="media/tunnel.mjs"><code>examples/tunnel.mjs</code></a> (or <a href="media/tunnel.js"><code>examples/tunnel.js</code></a> for CommonJS).</p>
 <p><code>Tunnel</code> is inherited from <code>EventEmitter</code>, so you can listen to the events it emits, checkout <a href="media/events.mjs"><code>examples/events.mjs</code></a>.</p>
@@ -95,6 +122,7 @@ Then, it just passes down the command to <code>cloudflared</code>.</p>
 <li>
 <ul>
 <li><a href="#binary-path-install"><span>Binary <wbr/>Path &amp; <wbr/>Install</span></a></li>
+<li><a href="#automatic-updates"><span>Automatic updates</span></a></li>
 <li><a href="#tunnel"><span>Tunnel</span></a></li>
 <li><a href="#service"><span>Service</span></a></li></ul></li></ul></div></details></div>
 <div class="site-menu">
