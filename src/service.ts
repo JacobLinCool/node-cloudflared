@@ -126,7 +126,8 @@ function run_service_command(action: "install" | "uninstall", args: string[] = [
                 `cloudflared executable was not found at ${bin}. Install it with install(bin, {}) or configure CLOUDFLARED_BIN.`,
             );
         }
-        throw result.error;
+        // Node includes the command arguments in the original spawn error.
+        throw new Error(`service ${action} failed: ${result.error.message}`);
     }
     if (result.status !== 0) {
         throw new Error(`service ${action} failed: ${result.stderr}`);
