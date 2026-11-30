@@ -42,16 +42,10 @@ function assertVersion(output) {
 }
 
 try {
-    const packed = runNode([
-        npm,
-        "pack",
-        "--ignore-scripts",
-        "--json",
-        "--pack-destination",
-        directory,
-    ]);
-    const [{ filename }] = JSON.parse(packed);
-    const tarball = path.join(directory, filename);
+    runNode([npm, "pack", "--ignore-scripts", "--pack-destination", directory]);
+    const tarballs = fs.readdirSync(directory).filter((name) => name.endsWith(".tgz"));
+    assert.equal(tarballs.length, 1, "Expected one packed tarball");
+    const tarball = path.join(directory, tarballs[0]);
     fs.writeFileSync(path.join(directory, "package.json"), JSON.stringify({ private: true }));
     runNode(
         [npm, "install", "--ignore-scripts", "--offline", "--no-audit", "--no-fund", tarball],
