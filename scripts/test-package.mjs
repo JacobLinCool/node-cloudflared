@@ -8,6 +8,7 @@ import process from "node:process";
 const npm = process.env.npm_execpath;
 assert.equal(path.basename(npm ?? ""), "npm-cli.js", "Run this test with npm run test:package");
 const download = process.argv.includes("--download");
+const fixtureVersion = process.platform === "win32" ? process.version : "cloudflared test fixture";
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "cloudflared-package-"));
 const installed = path.join(directory, "node_modules", "cloudflared");
@@ -37,7 +38,7 @@ function assertVersion(output) {
             assert.equal(version, env.CLOUDFLARED_VERSION);
         }
     } else {
-        assert.equal(output.trim(), process.version);
+        assert.equal(output.trim(), fixtureVersion);
     }
 }
 
@@ -65,9 +66,18 @@ try {
     );
     const runtimeEnv = { ...env };
     if (!download) {
-        // Use a private copy of Node as a portable executable fixture for --version.
-        const fixture = path.join(directory, path.basename(process.execPath));
-        fs.copyFileSync(process.execPath, fixture);
+        // Windows needs a native executable. A shell script also works on POSIX.
+        const fixture = path.join(
+            directory,
+            process.platform === "win32" ? "fixture.exe" : "fixture",
+        );
+        if (process.platform === "win32") {
+            fs.copyFileSync(process.execPath, fixture);
+        } else {
+            fs.writeFileSync(fixture, `#!/bin/sh\nprintf '%s\\n' '${fixtureVersion}'\n`, {
+                mode: 0o755,
+            });
+        }
         runtimeEnv.CLOUDFLARED_BIN = fixture;
         if (process.platform !== "win32") {
             installedMode = fs.statSync(installed).mode & 0o777;
