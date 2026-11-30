@@ -1,10 +1,11 @@
-import { Tunnel, ConfigHandler } from "cloudflared";
+import { Tunnel, ConfigHandler, bin, install } from "cloudflared";
 
 const token = process.env.CLOUDFLARED_TOKEN;
 if (!token) {
     throw new Error("CLOUDFLARED_TOKEN is not set");
 }
 
+await install(bin, {});
 const tunnel = Tunnel.withToken(token);
 const handler = new ConfigHandler(tunnel);
 

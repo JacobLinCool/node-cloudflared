@@ -2,9 +2,6 @@
 
 A Node.js package that allows you to easily create HTTPS tunnels using Cloudflare's `cloudflared` command-line tool. It provides a typed API for creating tunnels and managing the `cloudflared` binary installation.
 
-> This tool automatically installs the [latest version of `cloudflared`](https://github.com/cloudflare/cloudflared/releases/latest) on first use.
-> Set `CLOUDFLARED_VERSION` to install an exact version.
-
 ## Installation
 
 You can install this package using your favorite package manager:
@@ -27,12 +24,19 @@ npm i -g cloudflared
 yarn global add cloudflared
 ```
 
-The CLI downloads a missing binary on first run. To install it manually run `cloudflared bin install`.
+The npm package includes the compiled JavaScript CLI, library, and type declarations. For a project dependency, run `npm install cloudflared`.
 
-> If `CLOUDFLARED_VERSION` env var is set, it will install the specified version of `cloudflared`, otherwise it will install the latest version.
+The CLI downloads a missing binary on first run. To download it during setup, run `cloudflared bin install` for a global install or `npm exec -- cloudflared bin install` for a project dependency. Set `CLOUDFLARED_VERSION` to choose an exact release. The default is the [latest Cloudflare release](https://github.com/cloudflare/cloudflared/releases/latest).
 
-Set `CLOUDFLARED_UPDATE_INTERVAL` to a positive interval in milliseconds to enable
-periodic CLI updates. For example, `2592000000` updates at most once every 30 days.
+The CLI reuses an existing executable by default. Set `CLOUDFLARED_UPDATE_INTERVAL` to a positive interval in milliseconds to check for updates at CLI startup. For example, `2592000000` checks at most once every 30 days. This setting applies to the package's default binary path. The CLI runs an existing `CLOUDFLARED_BIN` override directly.
+
+### Upgrading from a release with `postinstall`
+
+If your application relied on package installation to download the executable, call `await install(bin, {})` before creating a tunnel or installing a service. You can also provide an existing executable with `CLOUDFLARED_BIN` or `use(path)` for the library.
+
+If the runtime has no network access or the installed package is read-only, run `cloudflared bin install` while building the deployment or provision the executable separately. Ship the executable with the application, keep it executable, and set `CLOUDFLARED_BIN` to its absolute path in the runtime environment. Use an executable for the runtime's operating system and architecture. Leave periodic updates disabled for an offline deployment.
+
+When working in a source checkout, run `pnpm install` and `pnpm build`. Run the local CLI with `node lib/cloudflared.js`.
 
 ## CLI Usage
 
@@ -59,24 +63,17 @@ You can also use it as a library in your TypeScript / JavaScript projects.
 
 ### Binary Path & Install
 
-You can get the path of the `cloudflared` binary and install it using the `bin` and `install` functions, respectively.
+Prepare the managed executable before calling the library. `bin` is its path, and `install` with an options object can reuse an existing executable.
 
 ```js
 import { bin, install } from "cloudflared";
-import fs from "node:fs";
 import { spawn } from "node:child_process";
 
-if (!fs.existsSync(bin)) {
-  // install cloudflared binary
-  await install(bin);
-}
-
-// run cloudflared
+await install(bin, {});
 spawn(bin, ["--version"], { stdio: "inherit" });
 ```
 
-- `bin`: The path of the binary.
-- `install`: A function that installs the binary to the given path.
+If you supply your own executable, set `CLOUDFLARED_BIN` before loading the package or call `use(path)` before creating a `Tunnel` or installing a service.
 
 ### Automatic updates
 
@@ -100,12 +97,17 @@ spawn(bin, ["--version"], { stdio: "inherit" });
 - `checkInterval`: Enable periodic updates to the newest version by specifying
   the period in milliseconds.
 
-`CLOUDFLARED_VERSION` pins take precedence over periodic updates. A pin below
-`minimumVersion` is rejected.
+`CLOUDFLARED_VERSION` pins take precedence over periodic updates. The library's
+`install` options enforce `minimumVersion` and reject a pin below that version.
 
 An exact version can be installed with `install(path, version)`.
 This form and `install(path)` reinstall the binary even if it is already present.
 Pass an options object to reuse a suitable installed binary.
+
+Installs targeting the same binary take turns replacing it and wait up to six
+seconds for the installation lock. A later installer can recover an abandoned
+lock when the operating system confirms the owner has exited. Recovery assumes
+the installers share a local filesystem, host, and process ID namespace.
 
 ### Tunnel
 
@@ -115,15 +117,12 @@ Checkout [`examples/tunnel.mjs`](examples/tunnel.mjs) (or [`examples/tunnel.js`]
 
 ```js
 import { Tunnel, bin, install } from "cloudflared";
-import fs from "node:fs";
 
 console.log("Cloudflared Tunnel Example.");
 main();
 
 async function main() {
-  if (!fs.existsSync(bin)) {
-    await install(bin);
-  }
+  await install(bin, {});
 
   // run: cloudflared tunnel --hello-world
   const tunnel = Tunnel.quick();
@@ -158,6 +157,8 @@ tunnel process exited with code 0
 ```
 
 ### Service
+
+Prepare the executable before calling `service.install(token)`, just as you would before creating a tunnel.
 
 Checkout [`examples/service.mjs`](examples/service.mjs) (or [`examples/service.js`](examples/service.js) for CommonJS).
 

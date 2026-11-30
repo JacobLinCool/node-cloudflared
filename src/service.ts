@@ -91,17 +91,7 @@ export function install(token?: string): void {
         throw new AlreadyInstalledError();
     }
 
-    const args = ["service", "install"];
-
-    if (token) {
-        args.push(token);
-    }
-
-    const result = spawnSync(bin, args);
-
-    if (result.status !== 0) {
-        throw new Error(`service install failed: ${result.stderr.toString()}`);
-    }
+    run_service_command("install", token ? [token] : []);
 }
 
 /**
@@ -117,11 +107,7 @@ export function uninstall(): void {
         throw new NotInstalledError();
     }
 
-    const result = spawnSync(bin, ["service", "uninstall"]);
-
-    if (result.status !== 0) {
-        throw new Error(`service uninstall failed: ${result.stderr.toString()}`);
-    }
+    run_service_command("uninstall");
 
     if (process.platform === "darwin") {
         fs.rmSync(MACOS_SERVICE_PATH.OUT);
@@ -129,6 +115,21 @@ export function uninstall(): void {
     } else if (process.platform === "linux" && !is_systemd()) {
         fs.rmSync(LINUX_SERVICE_PATH.SERVICE_OUT);
         fs.rmSync(LINUX_SERVICE_PATH.SERVICE_ERR);
+    }
+}
+
+function run_service_command(action: "install" | "uninstall", args: string[] = []): void {
+    const result = spawnSync(bin, ["service", action, ...args], { encoding: "utf8" });
+    if (result.error) {
+        if ("code" in result.error && result.error.code === "ENOENT") {
+            throw new Error(
+                `cloudflared executable was not found at ${bin}. Install it with install(bin, {}) or configure CLOUDFLARED_BIN.`,
+            );
+        }
+        throw result.error;
+    }
+    if (result.status !== 0) {
+        throw new Error(`service ${action} failed: ${result.stderr}`);
     }
 }
 

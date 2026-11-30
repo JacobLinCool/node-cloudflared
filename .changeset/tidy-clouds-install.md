@@ -2,6 +2,6 @@
 "cloudflared": minor
 ---
 
-Remove the postinstall build and binary download. The CLI still downloads a missing binary on first use.
-Library consumers must explicitly install the binary or supply an existing executable before using tunnel or service APIs.
-Offline deployments must download the binary during setup. Source checkouts without lib/ need an explicit build.
+Breaking change for consumers relying on `postinstall`. Installing the npm package no longer builds JavaScript or downloads the native executable. The CLI still downloads a missing executable on first use.
+
+Before creating a tunnel or installing a service from the library, call `await install(bin, {})` or provide an executable with `CLOUDFLARED_BIN` or `use(path)`. Provision the executable during setup for offline or read-only runtimes. Run `pnpm build` in a source checkout before using the package.
