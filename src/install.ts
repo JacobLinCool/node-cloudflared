@@ -1,6 +1,8 @@
 import { execFile, execSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import https from "node:https";
+import { hostname } from "node:os";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { pipeline } from "node:stream";
@@ -11,6 +13,7 @@ import { UnsupportedError } from "./error";
 const exec = promisify(execFile);
 const VERSION_TIMEOUT = 5_000;
 const LOCK_TIMEOUT = 6_000;
+const LOCK_HOST = hostname();
 
 export interface InstallOptions {
     /** Always upgrade binaries older than this version, regardless of the check interval. */
@@ -102,7 +105,7 @@ export async function install(
                     `Downloaded cloudflared ${downloaded} does not meet the requested version`,
                 );
             }
-            await withInstallLock(destination, async () => {
+            await withInstallLock(destination, candidate, async () => {
                 // Another installer can finish while this candidate is downloading.
                 const installed = await binaryVersion(destination).catch(() => undefined);
                 if (
@@ -177,7 +180,7 @@ async function installExact(
 ): Promise<string> {
     const destination = prepareDestination(to, download);
     await withDownloadedBinary(destination, version, download, async (candidate) => {
-        await withInstallLock(destination, () => fs.renameSync(candidate, destination));
+        await withInstallLock(destination, candidate, () => fs.renameSync(candidate, destination));
     });
     return to;
 }
@@ -203,28 +206,90 @@ async function withDownloadedBinary(
 
 async function withInstallLock(
     destination: string,
+    candidate: string,
     commit: () => void | Promise<void>,
 ): Promise<void> {
     const lock = `${destination}.install-lock`;
+    const pending = path.join(path.dirname(candidate), "install-lock");
+    const owner = `owner-${process.pid}-${randomBytes(16).toString("hex")}`;
+    fs.mkdirSync(pending);
+    fs.writeFileSync(path.join(pending, owner), LOCK_HOST);
+
     const deadline = performance.now() + LOCK_TIMEOUT;
     for (;;) {
         try {
-            fs.mkdirSync(lock);
+            // Publish the directory and its owner together. A nonempty lock cannot be replaced.
+            fs.renameSync(pending, lock);
             break;
         } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+            const { code } = error as NodeJS.ErrnoException;
+            const occupiedOnWindows =
+                process.platform === "win32" &&
+                (code === "EPERM" || code === "EACCES") &&
+                fs.existsSync(lock);
+            if (code !== "EEXIST" && code !== "ENOTEMPTY" && !occupiedOnWindows) throw error;
         }
+        const recovered = recoverAbandonedLock(lock);
         if (performance.now() >= deadline) {
             throw new Error(
                 `Timed out acquiring ${lock}. Remove it only after confirming no installer is running.`,
             );
         }
-        await new Promise<void>((resolve) => setTimeout(resolve, 50));
+        if (!recovered) await new Promise<void>((resolve) => setTimeout(resolve, 50));
     }
     try {
         await commit();
     } finally {
-        cleanUp(() => fs.rmdirSync(lock));
+        cleanUp(() => removeLockOwner(lock, owner));
+    }
+}
+
+function recoverAbandonedLock(lock: string): boolean {
+    let owner: string;
+    let pid: number;
+    try {
+        if (!fs.lstatSync(lock).isDirectory()) return false;
+        const entries = fs.readdirSync(lock);
+        if (!entries.length) return removeEmptyLock(lock);
+        if (entries.length !== 1) return false;
+        [owner] = entries;
+        const match = /^owner-([1-9]\d*)-[a-f0-9]{32}$/.exec(owner);
+        if (!match || !fs.lstatSync(path.join(lock, owner)).isFile()) return false;
+        if (fs.readFileSync(path.join(lock, owner), "utf8") !== LOCK_HOST) return false;
+        pid = Number(match[1]);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
+        throw error;
+    }
+    try {
+        process.kill(pid, 0);
+        return false;
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") return false;
+    }
+    return removeLockOwner(lock, owner);
+}
+
+function removeLockOwner(lock: string, owner: string): boolean {
+    try {
+        // A reaper may only remove the exact owner it inspected, never a successor's marker.
+        fs.unlinkSync(path.join(lock, owner));
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+        throw error;
+    }
+    return removeEmptyLock(lock);
+}
+
+function removeEmptyLock(lock: string): boolean {
+    try {
+        fs.rmdirSync(lock);
+        return true;
+    } catch (error) {
+        const { code } = error as NodeJS.ErrnoException;
+        if (code === "ENOENT") return true;
+        if (code === "ENOTEMPTY" || code === "EEXIST") return false;
+        throw error;
     }
 }
 

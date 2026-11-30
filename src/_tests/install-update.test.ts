@@ -80,6 +80,14 @@ function writeBinary(version: string, daysOld = 0) {
     fs.utimesSync(binary, time, time);
 }
 
+function writeLockOwner(pid: number, nonce: string): string {
+    const lock = `${binary}.install-lock`;
+    const owner = path.join(lock, `owner-${pid}-${nonce.repeat(32)}`);
+    fs.mkdirSync(lock, { recursive: true });
+    fs.writeFileSync(owner, os.hostname());
+    return owner;
+}
+
 describe("conditional install", () => {
     it("installs a missing binary through a separate staging directory", async () => {
         await expect(ensure({ minimumVersion: "2026.10.1" })).resolves.toBe(binary);
@@ -178,8 +186,12 @@ describe("conditional install", () => {
                     throw new Error("offline");
                 });
             } else {
-                vi.spyOn(fs, "renameSync").mockImplementation(() => {
-                    throw new Error("EBUSY");
+                const rename = fs.renameSync;
+                vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+                    if (path.basename(String(to)) === path.basename(binary)) {
+                        throw new Error("EBUSY");
+                    }
+                    rename(from, to);
                 });
             }
             await ensure({ checkInterval: 30 * 24 * 60 * 60 * 1000 });
@@ -228,6 +240,48 @@ describe("conditional install", () => {
 
         await expect(ensure({ checkInterval: 1 })).resolves.toBe(binary);
         expect(fs.readFileSync(binary, "utf8")).toBe("2026.9.0");
+    });
+
+    it("recovers a lock abandoned by a terminated installer", async () => {
+        const pid = 12345;
+        writeLockOwner(pid, "a");
+        const probe = vi.spyOn(process, "kill").mockImplementation(() => {
+            throw Object.assign(new Error("Process exited"), { code: "ESRCH" });
+        });
+
+        await expect(ensure()).resolves.toBe(binary);
+        expect(probe).toHaveBeenCalledWith(pid, 0);
+        expect(fs.readFileSync(binary, "utf8")).toBe(downloaded);
+        expect(fs.existsSync(`${binary}.install-lock`)).toBe(false);
+    });
+
+    it("preserves a successor's lock when two processes recover the same abandoned owner", async () => {
+        const abandonedPid = 12345;
+        const successorPid = 12346;
+        const abandoned = writeLockOwner(abandonedPid, "a");
+        const probe = vi.spyOn(process, "kill").mockImplementation((pid) => {
+            if (pid === abandonedPid) {
+                fs.unlinkSync(abandoned);
+                writeLockOwner(successorPid, "b");
+                throw Object.assign(new Error("Process exited"), { code: "ESRCH" });
+            }
+            expect(pid).toBe(successorPid);
+            expect(fs.readdirSync(`${binary}.install-lock`)).toEqual([
+                `owner-${successorPid}-${"b".repeat(32)}`,
+            ]);
+            // The successor finishes after the contending installer observes its marker.
+            const lock = `${binary}.install-lock`;
+            fs.unlinkSync(path.join(lock, `owner-${successorPid}-${"b".repeat(32)}`));
+            fs.rmdirSync(lock);
+            throw Object.assign(new Error("Process is protected"), { code: "EPERM" });
+        });
+
+        await expect(ensure()).resolves.toBe(binary);
+        expect(probe.mock.calls).toEqual([
+            [abandonedPid, 0],
+            [successorPid, 0],
+        ]);
+        expect(fs.readFileSync(binary, "utf8")).toBe(downloaded);
     });
 });
 

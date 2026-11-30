@@ -108,6 +108,11 @@ An exact version can be installed with `install(path, version)`.
 This form and `install(path)` reinstall the binary even if it is already present.
 Pass an options object to reuse a suitable installed binary.
 
+Installs targeting the same binary take turns replacing it and wait up to six
+seconds for the installation lock. A later installer can recover an abandoned
+lock when the operating system confirms the owner has exited. Recovery assumes
+the installers share a local filesystem, host, and process ID namespace.
+
 ### Tunnel
 
 Checkout [`examples/tunnel.mjs`](examples/tunnel.mjs) (or [`examples/tunnel.js`](examples/tunnel.js) for CommonJS).
