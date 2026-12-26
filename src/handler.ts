@@ -48,8 +48,8 @@ export class TryCloudflareHandler {
     }
 
     private url_handler: OutputHandler = (output, tunnel) => {
-        // https://xxxxxxxxxx.trycloudflare.com
-        const url_match = output.match(/https:\/\/([a-z0-9-]+)\.trycloudflare\.com/);
+        // Provisioning errors can include https://api.trycloudflare.com/tunnel.
+        const url_match = output.match(/https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/);
         if (url_match) {
             tunnel.emit("url", url_match[0]);
         }
